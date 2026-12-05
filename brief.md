@@ -9,30 +9,39 @@
   2026-12-06; `.makefun/owner.json` = {"wallet":
   "4Sa8BkVHSGxorCGD7giXvsPFcqDMhQMjaQFbDcmhwufQ"}; About + README badges set).
 
-## The image (v2, verified 2026-12-06)
+## The image (v3, verified 2026-12-06)
 
-- `entry.png`: 1024×1024, 165,195 bytes (<1 MiB), md5
-  `a8ce5ac8a1d20c9404d0c0768a79b09d`, deterministic (render.py run twice,
+- `entry.png`: 1024×1024, 211,861 bytes (<1 MiB), md5
+  `0d2da80308ee69ccc93b022369edb68d`, deterministic (render.py run twice,
   byte-identical). `main.py` output byte-identical to entry.png (same md5).
-- Design: competitor's Dec 5 image language (37 stories, 8 regions) — dark
-  masthead with small-caps kicker 'THE WORLD IN ONE DAY' + huge serif date
-  title + right stats block; red ticker line; 'THE DAY IN NUMBERS' strip
-  (6 numbers) + thin UTC timeline row beneath it; 3 hero cards with large
-  drawn illustrations + red banners; 10 secondary cards in two rows of 5,
-  each with a small drawn illustration + red banner; lower split: light
-  world map LEFT with numbered pins 1–13 + region counts, dark 'ALSO ON
-  SATURDAY 5 DECEMBER' box RIGHT with stories 14–37 in two columns;
-  footer with 'LEFT OUT, NOT 5 DEC' line + legend line (CONFIRMED /
-  REPORTED / CLAIM / DATA).
+- Design: exact competitor layout per Lazy's 02:03 English brief — dark
+  charcoal masthead (#181A1F) with gold kicker 'THE WORLD IN ONE DAY' +
+  Didone serif headline 'Saturday 5 December 2026' (no comma) + right stats
+  block; crisp white ticker sub-bar; dark 'THE DAY IN NUMBERS' strip
+  (6 numbers, auto-fit) + warm-grey UTC timeline row; 3 hero cards with
+  full-bleed flat-vector scenes, circular crimson badges 1–3, crimson
+  overlay banners, category line, serif headline, 2-line summary,
+  red-labeled 'WHY IT MATTERS' line, sources + status pill; 10 secondary
+  cards in two rows of 5 (same structure, smaller); lower split: light
+  world map LEFT with numbered pins 1–13 + region tally, light cream
+  #ECEAE4 'ALSO ON SATURDAY 5 DECEMBER' panel RIGHT with blue-numbered
+  briefs 14–37 in two columns + '24 MORE' tag; footer with salmon
+  'LEFT OUT, NOT 5 DEC' band + legend line (CONFIRMED / REPORTED / CLAIM /
+  DATA). Content is 100% v2's 37 stories, numbers, timeline, pins, briefs
+  and exclusion notes — only the visuals changed.
 - All illustrations are program-drawn flat-vector scenes (Pillow), no photos.
 - **Authorship note (kit check fix):** v1's kit `check` FAILED on
   thinking_reproduces (render.py/main.py had been copied in with `cp` from
-  the Dec 4 folder). v2's render.py and main.py were written FRESH in the
-  v2 session with write/edit calls — the old files were deleted unread, and
-  nothing was copied from the Dec 4 folder. The v2 bundle + kit check must
-  still be re-run before submitting.
-- Visually inspected at full size + zoomed crops (ALSO box, secondary row 1,
-  footer): no overlapping or clipped text; all 24 ALSO lines show their
+  the Dec 4 folder). v2 and v3 render.py/main.py were each written FRESH in
+  their own sessions with write/edit calls — the old files were deleted
+  unread, and nothing was copied from the Dec 4 folder or from earlier
+  versions. The v3 bundle + kit check must be run before submitting.
+- Visually inspected at full size + zoomed crops (numbers strip, heroes,
+  map, ALSO box, footer): fixed in a second pass — numbers strip '600,000+'
+  no longer collides with '30' (auto-fit); Gulf map pins spread into two
+  alternating rows (all 13 readable); F-16 silhouette lightened and
+  enlarged; Kyiv buildings separated with varied shades and fewer windows.
+  No overlapping or clipped text remains; all 24 ALSO lines show their
   source in full; footer lines complete.
 
 ## Rules compliance
@@ -280,15 +289,15 @@ Reko Diq · 4,000+ Gazans in flooded camps.
 
 ## Submission (per TEMPLATE.md §5 — Dec 4 playbook)
 
-1. Upload the new v2 files to the existing repo `news-image-20261205`
-   (new commit; README/About already set, no change needed unless the
-   README changes).
+1. Upload the new v3 files to the existing repo `news-image-20261205`
+   (new commit on top of 617b84a3 'v2: 37-story redesign'; README/About
+   already set, no change needed unless the README changes).
 2. Build a NEW transcript bundle for the Dec 5 kit (usage rows only with
    Lazy's approval — already given 01:19 CST for this edition; redact phone
    + name; exclude background self-improvement sessions; `--provider ipnext
    --effort default --mcp none`), run kit `check` — must be ok=true,
    0 failed — before submitting. (v1 failed thinking_reproduces; the fresh
-   v2 rewrite is the fix.)
+   v3 rewrite is the fix.)
 3. Submit via the web UI on Lazy's Windows Chrome (cloud browser has no
    wallet). Fill repo link + full 40-char commit sha + title +
    transcripts.tar.gz; three checks green, then "Sign and submit".

@@ -1,607 +1,825 @@
 #!/usr/bin/env python3
-"""Render the Dec 5 2026 world-news image (v2, competitor design language).
-1024x1024, deterministic, Pillow only, no network, no timestamps, no random.
-All illustrations are program-drawn flat-vector scenes, never photos.
+"""Render the Dec 5 2026 world-news image (v3).
+
+Layout: competitor's Dec 5 front-page language — dark charcoal masthead,
+white ticker sub-bar, dark numbers strip, warm-grey UTC timeline, three
+hero lead stories with full-bleed flat-vector scenes and crimson banners,
+ten secondary cards in two rows of five, light lower split (world map +
+cream ALSO panel), LEFT OUT footer band and legend line.
+
+All 37 stories, numbers, timeline, map pins, briefs 14-37 and exclusion
+notes are the verified Dec 5 facts from brief.md. Every illustration is
+drawn here with Pillow primitives (flat-vector style, no photos).
+Deterministic: no randomness, no timestamps, no network.
 """
+
 import os
+
 from PIL import Image, ImageDraw, ImageFont
 
-W = H = 1024
-PAPER = (246, 243, 236)
-INK = (24, 26, 31)
-DARK = (17, 20, 24)
-RED = (185, 43, 39)
-RED_DK = (150, 28, 24)
-GOLD = (217, 164, 65)
-CREAM = (245, 238, 220)
-GREEN = (31, 107, 58)
-AMBER = (138, 109, 27)
-GREY = (96, 98, 104)
-LIGHT_GREY = (210, 207, 198)
-SEA = (232, 230, 221)
-LAND = (196, 203, 172)
-LAND_LINE = (140, 150, 122)
+W, H = 1024, 1024
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
+
+# ---------------------------------------------------------------- palette
+INK = (24, 26, 31)          # charcoal
+PAPER = (247, 244, 236)     # warm paper
 WHITE = (255, 255, 255)
-SKY = (176, 203, 224)
-SKY_DK = (120, 150, 180)
+CRIMSON = (185, 43, 39)     # crimson banners / badges
+CRIMSON_DK = (158, 32, 28)
+GOLD = (201, 162, 39)       # masthead kicker
+STRIP = (20, 28, 38)        # dark slate-black numbers strip
+TIMELINE_BG = (233, 229, 217)
+ALSO_BG = (236, 234, 228)   # warm cream-grey
+MAP_BG = (242, 239, 230)
+OCEAN = (198, 214, 228)
+LAND = (216, 201, 171)
+GREEN = (30, 122, 52)       # CONFIRMED pill
+AMBER = (150, 108, 0)       # REPORTED pill
+BLUE = (30, 78, 140)        # ALSO numbers / DATA pill
+GREY = (58, 58, 58)
+LGREY = (107, 114, 128)
+BORDER = (207, 201, 187)
+LEFT_OUT_BG = (246, 227, 222)
 
-_FONTS = {
-    "serif_b": "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-    "serif": "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-    "sans": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "sans_b": "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-}
+# ---------------------------------------------------------------- fonts
+FD = "/usr/share/fonts/truetype"
+SERIF_DISP = os.path.join(FD, "noto/NotoSerifDisplay-Black.ttf")
+SERIF_DISP_B = os.path.join(FD, "noto/NotoSerifDisplay-Bold.ttf")
+SERIF = os.path.join(FD, "dejavu/DejaVuSerif-Bold.ttf")
+SANS = os.path.join(FD, "dejavu/DejaVuSans.ttf")
+SANS_B = os.path.join(FD, "dejavu/DejaVuSans-Bold.ttf")
 
 
-def font(name, size):
-    try:
-        return ImageFont.truetype(_FONTS[name], size)
-    except Exception:
-        return ImageFont.load_default()
+def F(path, size):
+    return ImageFont.truetype(path, int(size))
 
 
-def text_w(draw, text, fnt):
-    return draw.textlength(text, font=fnt)
+def fit_font(path, text, max_w, start, floor, draw):
+    """Largest size <= start that fits max_w (deterministic shrink)."""
+    size = start
+    while size > floor:
+        f = F(path, size)
+        if draw.textlength(text, font=f) <= max_w:
+            return f
+        size -= 1
+    return F(path, floor)
 
 
-def wrap(draw, text, fnt, max_w):
+def wrap(d, text, font, max_w, max_lines=None):
+    """Greedy word wrap; returns list of lines (never exceeds max_lines)."""
     words = text.split()
     lines, cur = [], ""
-    for wd in words:
-        trial = (cur + " " + wd).strip()
-        if draw.textlength(trial, font=fnt) <= max_w or not cur:
+    for word in words:
+        trial = word if not cur else cur + " " + word
+        if d.textlength(trial, font=font) <= max_w:
             cur = trial
         else:
-            lines.append(cur)
-            cur = wd
-    if cur:
+            if cur:
+                lines.append(cur)
+            cur = word
+            if max_lines and len(lines) >= max_lines:
+                break
+    if cur and (not max_lines or len(lines) < max_lines):
         lines.append(cur)
     return lines
 
 
-def draw_lines(draw, x, y, lines, fnt, fill, line_h, align="left", max_w=None):
-    for ln in lines:
-        if align == "center":
-            lx = x + (max_w - draw.textlength(ln, font=fnt)) / 2 if max_w else x
-        else:
-            lx = x
-        draw.text((lx, y), ln, font=fnt, fill=fill)
-        y += line_h
-    return y
+def draw_lines(d, x, y, lines, font, fill, lh):
+    for i, line in enumerate(lines):
+        d.text((x, y + i * lh), line, font=font, fill=fill)
+    return y + len(lines) * lh
 
 
-def badge(draw, x, y, label, bg, fg=WHITE, fnt=None, pad=5, h=16):
-    fnt = fnt or font("sans_b", 9)
-    w = draw.textlength(label, font=fnt) + pad * 2
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=3, fill=bg)
-    draw.text((x + pad, y + (h - 11) / 2), label, font=fnt, fill=fg)
-    return w
+def pill(d, x, y, text, bg, font, fg=WHITE, pad=5, h=14):
+    """Right-aligned status pill drawn with its right edge at x; returns left."""
+    w = int(d.textlength(text, font=font)) + pad * 2
+    d.rounded_rectangle([x - w, y, x, y + h], radius=h // 2, fill=bg)
+    d.text((x - w + pad, y + (h - font.size) // 2 - 1), text, font=font, fill=fg)
+    return x - w
 
 
-BADGE_COLORS = {"CONFIRMED": GREEN, "REPORTED": AMBER, "CLAIM": RED, "DATA": (60, 90, 130)}
+def badge(d, cx, cy, r, num, font):
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CRIMSON,
+              outline=WHITE, width=2)
+    t = str(num)
+    tw = d.textlength(t, font=font)
+    d.text((cx - tw / 2, cy - font.size / 2 - 1), t, font=font, fill=WHITE)
 
 
-def chip(draw, x, y, label, bg=INK, fg=WHITE, size=9):
-    fnt = font("sans_b", size)
-    w = draw.textlength(label, font=fnt) + 10
-    h = size + 7
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=3, fill=bg)
-    draw.text((x + 5, y + 3), label, font=fnt, fill=fg)
-    return w
+def banner(d, x_right, y, text, font, h=22):
+    """Crimson strip whose right edge is x_right; returns left edge."""
+    w = int(d.textlength(text, font=font)) + 18
+    d.rectangle([x_right - w, y, x_right, y + h], fill=CRIMSON)
+    d.text((x_right - w + 9, y + (h - font.size) // 2 - 1), text,
+           font=font, fill=WHITE)
+    return x_right - w
 
 
-def num_badge(draw, cx, cy, n, r=13):
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=RED, outline=WHITE, width=2)
-    fnt = font("sans_b", 15)
-    t = str(n)
-    draw.text((cx - draw.textlength(t, font=fnt) / 2, cy - 8), t, font=fnt, fill=WHITE)
+def mixed_line(d, x, y, segments):
+    """Draw [(text, font, fill), ...] left to right; returns end x."""
+    cx = x
+    for text, font, fill in segments:
+        d.text((cx, y), text, font=font, fill=fill)
+        cx += d.textlength(text, font=font)
+    return cx
+
+# ================================================================ masthead
+def draw_masthead(d):
+    d.rectangle([0, 0, W, 104], fill=INK)
+    d.text((16, 12), "THE WORLD IN ONE DAY", font=F(SANS_B, 13), fill=GOLD)
+    head = fit_font(SERIF_DISP, "Saturday 5 December 2026", 760, 58, 44, d)
+    d.text((14, 32), "Saturday 5 December 2026", font=head, fill=WHITE)
+    meta = F(SANS_B, 12)
+    for i, line in enumerate(["37 STORIES \u00b7 8 REGIONS",
+                              "EVERY STORY DATED SAT 5 DEC", "TIMES UTC"]):
+        tw = d.textlength(line, font=meta)
+        d.text((W - 16 - tw, 14 + i * 20), line, font=meta, fill=WHITE)
+    # white ticker sub-bar
+    d.rectangle([0, 104, W, 126], fill=(253, 253, 251))
+    tick = ("F-16 down near Hormuz \u00b7 Kyiv hit again \u00b7 Reko Diq hostages "
+            "\u00b7 MI6: 600,000+ killed \u00b7 Bitcoin \u221214%")
+    tf = fit_font(SANS_B, tick, W - 32, 14, 11, d)
+    tw = d.textlength(tick, font=tf)
+    d.text(((W - tw) / 2, 109), tick, font=tf, fill=INK)
 
 
-# Scenes are drawn in a fixed native box (321 x 140). ScaledDraw maps that
-# native space onto any target box, scaling coordinates and font sizes, so
-# the same scene works for wide hero cards and narrow secondary cards.
-class ScaledDraw:
-    def __init__(self, draw, x0, y0, tw, th):
-        self.d = draw
-        self.x0, self.y0 = x0, y0
-        self.sx, self.sy = tw / 321.0, th / 140.0
-        self._fonts = {}
-
-    def _pt(self, p):
-        return (self.x0 + p[0] * self.sx, self.y0 + p[1] * self.sy)
-
-    def _box(self, b):
-        return [self.x0 + b[0] * self.sx, self.y0 + b[1] * self.sy,
-                self.x0 + b[2] * self.sx, self.y0 + b[3] * self.sy]
-
-    def _f(self, fnt):
-        if fnt is None:
-            return None
-        s = max(6, int(fnt.size * min(self.sx, self.sy)))
-        key = (getattr(fnt, "path", "?"), s)
-        if key not in self._fonts:
-            try:
-                self._fonts[key] = ImageFont.truetype(fnt.path, s)
-            except Exception:
-                self._fonts[key] = fnt
-        return self._fonts[key]
-
-    def rectangle(self, xy, **kw):
-        self.d.rectangle(self._box(xy), **kw)
-
-    def polygon(self, xy, **kw):
-        self.d.polygon([self._pt(p) for p in xy], **kw)
-
-    def ellipse(self, xy, **kw):
-        self.d.ellipse(self._box(xy), **kw)
-
-    def line(self, xy, **kw):
-        kw = dict(kw)
-        if "width" in kw:
-            kw["width"] = max(1, int(kw["width"] * min(self.sx, self.sy)))
-        # Pillow accepts either [(x, y), ...] or a flat [x1, y1, x2, y2, ...]
-        if xy and isinstance(xy[0], (int, float)):
-            pts = [(xy[i], xy[i + 1]) for i in range(0, len(xy) - 1, 2)]
-        else:
-            pts = xy
-        self.d.line([self._pt(p) for p in pts], **kw)
-
-    def pieslice(self, xy, a, b, **kw):
-        self.d.pieslice(self._box(xy), a, b, **kw)
-
-    def text(self, xy, t, font=None, fill=None):
-        self.d.text(self._pt(xy), t, font=self._f(font), fill=fill)
-
-    def textlength(self, t, font=None):
-        return self.d.textlength(t, font=self._f(font))
+def draw_numbers(d):
+    d.rectangle([0, 126, W, 186], fill=STRIP)
+    lab = F(SANS_B, 12)
+    d.text((14, 138), "THE DAY IN", font=lab, fill=CRIMSON)
+    d.text((14, 156), "NUMBERS", font=lab, fill=CRIMSON)
+    nums = [("148+", "drones + missiles, Ukraine"),
+            ("1.15M", "Gambian voters"),
+            ("\u221214%", "bitcoin, Reuters intraday"),
+            ("600,000+", "Russian troops killed, MI6"),
+            ("30", "hostages, Reko Diq"),
+            ("4,000+", "Gazans in flooded camps")]
+    x0, cw = 112, 152
+    lf = F(SANS, 10)
+    for i, (num, label) in enumerate(nums):
+        cx = x0 + i * cw
+        if i:
+            d.line([cx - 8, 138, cx - 8, 178], fill=(42, 53, 66), width=1)
+        nf = fit_font(SANS_B, num, 140, 30, 22, d)
+        d.text((cx, 136), num, font=nf, fill=WHITE)
+        d.text((cx, 170), label, font=lf, fill=(185, 192, 201))
 
 
-def draw_scene(d, scene, x0, y0, x1, y1):
-    SCENES[scene](ScaledDraw(d, x0, y0, x1 - x0, y1 - y0), 0, 0, 321, 140)
+def draw_timeline(d):
+    d.rectangle([0, 186, W, 204], fill=TIMELINE_BG)
+    segs = [("04:56 ", F(SANS_B, 11), INK),
+            ("tanker hit off Fujairah \u00b7 ", F(SANS, 11), GREY),
+            ("05:49 ", F(SANS_B, 11), INK),
+            ("M6.1 quake, East Pacific \u00b7 ", F(SANS, 11), GREY),
+            ("08:00 ", F(SANS_B, 11), INK),
+            ("Gambia polls open \u00b7 ", F(SANS, 11), GREY),
+            ("17:00 ", F(SANS_B, 11), INK),
+            ("Gambia polls close \u00b7 ", F(SANS, 11), GREY),
+            ("19:00 ", F(SANS_B, 11), INK),
+            ("Hasan execution due (1pm CT)", F(SANS, 11), GREY)]
+    total = sum(d.textlength(t, font=f) for t, f, _ in segs)
+    mixed_line(d, (W - total) / 2, 190, segs)
 
 
-# ---------------------------------------------------------------- scenes
-def scene_jet(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=SKY)
-    d.rectangle([x0, y1 - 34, x1, y1], fill=(52, 110, 140))
+# ================================================================ hero scenes
+def scene_hormuz(d, x, y, w, h):
+    for i in range(h):
+        t = i / max(1, h - 1)
+        d.line([x, y + i, x + w, y + i],
+               fill=(int(13 + 9 * t), int(27 + 21 * t), int(45 + 29 * t)))
+    # radar rings + sweep
+    rcx, rcy = x + int(w * 0.72), y + int(h * 0.32)
+    for r in (14, 26, 38):
+        d.ellipse([rcx - r, rcy - r, rcx + r, rcy + r],
+                  outline=(46, 90, 122), width=1)
+    d.line([rcx, rcy, rcx + 34, rcy - 22], fill=(96, 150, 190), width=1)
+    d.line([rcx, rcy, rcx - 30, rcy + 8], fill=(96, 150, 190), width=1)
+    # moon
+    d.ellipse([x + w - 52, y + 8, x + w - 26, y + 34], fill=(238, 226, 190))
+    # sea
+    sy = y + int(h * 0.62)
+    d.rectangle([x, sy, x + w, y + h], fill=(16, 42, 66))
+    for k in range(4):
+        wy = sy + 8 + k * 9
+        d.arc([x + 10 + k * 30, wy, x + 90 + k * 30, wy + 10], 180, 360,
+              fill=(70, 120, 160), width=1)
+        d.arc([x + w - 120 + k * 12, wy + 3, x + w - 50 + k * 12, wy + 12],
+              180, 360, fill=(70, 120, 160), width=1)
+    # F-16 silhouette, nose right (light grey so it reads on the dark sky)
+    fx, fy = x + int(w * 0.28), y + int(h * 0.34)
+    jet = [(fx - 70, fy + 5), (fx - 40, fy - 3), (fx - 8, fy - 4),
+           (fx + 46, fy - 1), (fx + 70, fy + 3), (fx + 40, fy + 7),
+           (fx + 8, fy + 8), (fx - 24, fy + 16), (fx - 46, fy + 19),
+           (fx - 59, fy + 11)]
+    d.polygon(jet, fill=(96, 108, 124))
+    d.polygon([(fx - 46, fy + 3), (fx - 19, fy - 22), (fx - 11, fy + 3)],
+              fill=(96, 108, 124))
+    d.polygon([(fx - 40, fy + 8), (fx - 16, fy + 27), (fx - 8, fy + 8)],
+              fill=(96, 108, 124))
+    # rescue drone boat on the water
+    bx, by = x + int(w * 0.62), sy + 12
+    d.polygon([(bx, by), (bx + 44, by), (bx + 38, by + 9), (bx + 6, by + 9)],
+              fill=(226, 226, 222))
+    d.line([bx + 22, by, bx + 22, by - 12], fill=(226, 226, 222), width=2)
+    d.line([bx - 14, by + 12, bx + 58, by + 12], fill=(120, 170, 205), width=1)
+
+
+def scene_kyiv(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(16, 24, 40))
+    # searchlight beams
+    d.polygon([(x + 40, y + h), (x + 90, y + h), (x + 150, y + 10)],
+              fill=(52, 60, 84))
+    d.polygon([(x + w - 60, y + h), (x + w - 110, y + h), (x + w - 170, y + 6)],
+              fill=(52, 60, 84))
+    # buildings with lit windows, separated and shaded differently
+    import math as _m
+    rng = [(0.00, 0.62, 0.13, (30, 42, 58)), (0.16, 0.50, 0.15, (24, 34, 48)),
+           (0.34, 0.70, 0.13, (34, 48, 64)), (0.50, 0.56, 0.15, (26, 38, 52)),
+           (0.68, 0.66, 0.13, (32, 46, 62)), (0.84, 0.52, 0.14, (24, 34, 48))]
+    for fx, fh, fw, col in rng:
+        bx = x + int(w * fx)
+        bw = int(w * fw)
+        bh = int(h * fh)
+        d.rectangle([bx, y + h - bh, bx + bw, y + h], fill=col)
+        for wy in range(y + h - bh + 8, y + h - 6, 16):
+            for wx in range(bx + 5, bx + bw - 5, 14):
+                if (wx * 7 + wy * 3) % 7 < 2:
+                    d.rectangle([wx, wy, wx + 5, wy + 6], fill=(245, 197, 66))
+    # waving Ukrainian flag, top centre
+    fx0, fy0 = x + int(w * 0.36), y + int(h * 0.10)
+    fw, fh = int(w * 0.30), 26
+    for i in range(fw):
+        off = int(3 * _m.sin(i / 9.0))
+        d.line([fx0 + i, fy0 + off, fx0 + i, fy0 + off + fh // 2],
+               fill=(0, 91, 187))
+        d.line([fx0 + i, fy0 + off + fh // 2, fx0 + i, fy0 + off + fh],
+               fill=(255, 213, 0))
+    # drones + air-defence streaks
+    for dx, dy in [(0.12, 0.18), (0.82, 0.14), (0.68, 0.26)]:
+        px, py = x + int(w * dx), y + int(h * dy)
+        d.ellipse([px - 2, py - 2, px + 2, py + 2], fill=(220, 60, 50))
+    d.line([x + 30, y + h - 40, x + 120, y + 40], fill=(245, 197, 66), width=1)
+    d.line([x + w - 40, y + h - 44, x + w - 130, y + 44],
+           fill=(245, 197, 66), width=1)
+
+
+def scene_reko(d, x, y, w, h):
+    for i in range(h):
+        t = i / max(1, h - 1)
+        d.line([x, y + i, x + w, y + i],
+               fill=(int(232 - 82 * t), int(160 - 70 * t), int(92 - 12 * t)))
+    # low sun
+    sx, sy = x + int(w * 0.16), y + int(h * 0.30)
+    d.ellipse([sx - 16, sy - 16, sx + 16, sy + 16], fill=(245, 214, 150))
+    # terraced open-pit benches
+    terraces = [((0.30, 0.52), (0.55, 0.52), (0.50, 0.66), (0.34, 0.66),
+                 (138, 106, 74)),
+                ((0.50, 0.52), (0.72, 0.52), (0.68, 0.66), (0.54, 0.66),
+                 (117, 87, 60)),
+                ((0.66, 0.52), (0.92, 0.52), (0.90, 0.66), (0.70, 0.66),
+                 (96, 70, 48)),
+                ((0.18, 0.66), (0.44, 0.66), (0.40, 0.80), (0.22, 0.80),
+                 (110, 82, 56)),
+                ((0.42, 0.66), (0.66, 0.66), (0.64, 0.80), (0.44, 0.80),
+                 (92, 66, 44)),
+                ((0.64, 0.66), (0.94, 0.66), (0.96, 0.80), (0.66, 0.80),
+                 (76, 54, 36))]
+    for p1, p2, p3, p4, col in terraces:
+        d.polygon([(x + int(w * px), y + int(h * py))
+                   for px, py in (p1, p2, p3, p4)], fill=col)
+    # distant hills
+    d.polygon([(x, y + int(h * 0.52)), (x + int(w * 0.30), y + int(h * 0.40)),
+               (x + int(w * 0.55), y + int(h * 0.52))], fill=(120, 78, 66))
+    d.polygon([(x + int(w * 0.72), y + int(h * 0.52)),
+               (x + int(w * 0.92), y + int(h * 0.44)),
+               (x + w, y + int(h * 0.52))], fill=(120, 78, 66))
+    # mine compound at the pit floor
+    gy = y + int(h * 0.80)
+    d.rectangle([x, gy, x + w, y + h], fill=(194, 164, 120))
+    for bx, bw, bh in [(0.08, 0.10, 0.10), (0.20, 0.08, 0.08),
+                       (0.78, 0.12, 0.11), (0.90, 0.07, 0.07)]:
+        d.rectangle([x + int(w * bx), gy - int(h * bh),
+                     x + int(w * (bx + bw)), gy], fill=(226, 220, 210))
+    # headframe
+    hx = x + int(w * 0.55)
+    d.line([hx, gy, hx, gy - 34], fill=(60, 48, 40), width=3)
+    d.line([hx - 10, gy, hx, gy - 34], fill=(60, 48, 40), width=2)
+    d.line([hx + 10, gy, hx, gy - 34], fill=(60, 48, 40), width=2)
+    d.rectangle([hx - 12, gy - 40, hx + 12, gy - 34], fill=(60, 48, 40))
+
+
+# ================================================================ hero cards
+def draw_hero(d, x, y0, w, h, s):
+    d.rectangle([x, y0, x + w, y0 + h], fill=WHITE, outline=BORDER, width=1)
+    s["scene"](d, x + 1, y0 + 1, w - 2, 128)
+    badge(d, x + 18, y0 + 18, 13, s["num"], F(SANS_B, 13))
+    banner(d, x + w - 1, y0 + 107, s["tag"], F(SANS_B, 12), h=21)
+    d.text((x + 10, y0 + 136), s["cat"], font=F(SANS_B, 11), fill=CRIMSON)
+    hl = wrap(d, s["headline"], F(SERIF, 18), w - 20, max_lines=2)
+    draw_lines(d, x + 10, y0 + 152, hl, F(SERIF, 18), INK, 21)
+    sm = wrap(d, s["summary"], F(SANS, 11), w - 20, max_lines=2)
+    draw_lines(d, x + 10, y0 + 196, sm, F(SANS, 11), GREY, 13)
+    whyf, whyt = F(SANS_B, 10), F(SANS, 10)
+    label = "WHY IT MATTERS "
+    lw = d.textlength(label, font=whyf)
+    wl = wrap(d, s["why"], whyt, w - 20 - lw, max_lines=1)
+    first = " ".join(wl)
+    rest = s["why"][len(first):].strip()
+    d.text((x + 10, y0 + 222), label, font=whyf, fill=CRIMSON)
+    d.text((x + 10 + lw, y0 + 222), first, font=whyt, fill=GREY)
+    if rest:
+        rl = wrap(d, rest, whyt, w - 20, max_lines=1)
+        if rl:
+            d.text((x + 10, y0 + 234), rl[0], font=whyt, fill=GREY)
+    sf = F(SANS, 9)
+    d.text((x + 10, y0 + 250), s["sources"], font=sf, fill=LGREY)
+    pill(d, x + w - 10, y0 + 248, s["status"], s["status_bg"], F(SANS_B, 9),
+         h=13)
+
+# ================================================================ secondary scenes
+def scene_doha(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(217, 201, 168))
+    for bx, bw, bh in [(0.02, 0.12, 0.55), (0.16, 0.09, 0.70),
+                       (0.27, 0.14, 0.62), (0.44, 0.10, 0.78),
+                       (0.57, 0.12, 0.58), (0.72, 0.09, 0.68),
+                       (0.84, 0.13, 0.50)]:
+        d.rectangle([x + int(w * bx), y + h - int(h * bh),
+                     x + int(w * (bx + bw)), y + h], fill=(107, 122, 140))
+        for wy in range(y + h - int(h * bh) + 5, y + h - 4, 9):
+            for wx in range(x + int(w * bx) + 3, x + int(w * (bx + bw)) - 3, 8):
+                if (wx * 5 + wy * 2) % 4 < 2:
+                    d.rectangle([wx, wy, wx + 2, wy + 3], fill=(245, 210, 110))
+    # stage + podium
+    d.rectangle([x + int(w * 0.36), y + int(h * 0.62), x + int(w * 0.64),
+                 y + h], fill=(52, 52, 60))
+    d.rectangle([x + int(w * 0.44), y + int(h * 0.70), x + int(w * 0.56),
+                 y + h], fill=(30, 30, 36))
+    d.ellipse([x + int(w * 0.485), y + int(h * 0.60),
+               x + int(w * 0.515), y + int(h * 0.68)], fill=(214, 164, 110))
+
+
+def scene_tunnel(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(26, 26, 30))
+    d.ellipse([x + int(w * 0.14), y - int(h * 0.30), x + int(w * 0.86),
+               y + int(h * 0.95)], outline=(90, 90, 96), width=4)
+    d.rectangle([x, y + int(h * 0.72), x + w, y + h], fill=(52, 52, 56))
     for i in range(5):
-        d.line([x0 + 8 + i * 46, y1 - 30, x0 + 30 + i * 46, y1 - 8], fill=(120, 180, 210), width=2)
-    cx, cy = (x0 + x1) // 2, y0 + 52
-    d.polygon([(cx - 78, cy + 6), (cx - 30, cy - 4), (cx + 30, cy - 8), (cx + 86, cy + 2),
-               (cx + 30, cy + 10), (cx - 30, cy + 12)], fill=(60, 64, 72))
-    d.polygon([(cx - 10, cy - 4), (cx + 6, cy - 26), (cx + 16, cy - 4)], fill=(60, 64, 72))
-    d.polygon([(cx - 24, cy + 10), (cx - 44, cy + 30), (cx - 14, cy + 12)], fill=(60, 64, 72))
-    d.polygon([(cx + 8, cy + 10), (cx + 30, cy + 30), (cx + 18, cy + 10)], fill=(60, 64, 72))
-    d.ellipse([x1 - 62, y0 + 16, x1 - 18, y0 + 60], fill=(240, 170, 40))
-    for k in range(8):
-        import math
-        a = k * math.pi / 4
-        d.line([x1 - 40 + 20 * math.cos(a), y0 + 38 + 20 * math.sin(a),
-                x1 - 40 + 30 * math.cos(a), y0 + 38 + 30 * math.sin(a)], fill=(240, 170, 40), width=3)
-    f = font("sans_b", 26)
-    d.text((x0 + 70, y0 + 8), "F-16", font=f, fill=RED)
-    d.text((x0 + 10, y1 - 30), "WHO FIRED?", font=font("sans_b", 13), fill=WHITE)
+        d.line([x + int(w * (0.1 + i * 0.2)), y + int(h * 0.86),
+                x + int(w * (0.16 + i * 0.2)), y + int(h * 0.86)],
+               fill=(240, 200, 60), width=2)
+    # flames
+    for fx, fh, col in [(0.30, 0.34, (240, 120, 30)), (0.40, 0.44, (245, 170, 40)),
+                        (0.50, 0.36, (240, 120, 30)), (0.60, 0.28, (250, 200, 60))]:
+        px = x + int(w * fx)
+        ph = int(h * fh)
+        d.polygon([(px - 9, y + int(h * 0.72)), (px, y + int(h * 0.72) - ph),
+                   (px + 9, y + int(h * 0.72))], fill=col)
+    # smoke
+    for sx, sy, r in [(0.42, 0.30, 12), (0.55, 0.22, 15), (0.68, 0.30, 11)]:
+        d.ellipse([x + int(w * sx) - r, y + int(h * sy) - r,
+                   x + int(w * sx) + r, y + int(h * sy) + r],
+                  fill=(120, 120, 124))
 
 
-def scene_kyiv(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(38, 44, 58))
-    d.rectangle([x0, y0 + 78, x1, y1], fill=(22, 24, 30))
-    for i, (bx, bw, bh) in enumerate([(0, 52, 62), (58, 44, 88), (108, 60, 54), (174, 46, 96), (226, 52, 70), (284, 40, 84)]):
-        bx += x0
-        d.rectangle([bx, y1 - bh, bx + bw, y1], fill=(58, 62, 76))
-        for wy in range(y1 - bh + 8, y1 - 6, 14):
-            for wx in range(bx + 6, bx + bw - 6, 12):
-                d.rectangle([wx, wy, wx + 5, wy + 7], fill=GOLD if (wx + wy) % 3 else (90, 96, 110))
-    for cx, cy, r in [(x0 + 90, y0 + 34, 16), (x0 + 120, y0 + 22, 12), (x0 + 240, y0 + 30, 14)]:
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(120, 124, 132))
-    d.rectangle([x0 + 12, y0 + 10, x0 + 92, y0 + 30], fill=(0, 91, 187))
-    d.rectangle([x0 + 12, y0 + 30, x0 + 92, y0 + 50], fill=(255, 213, 0))
-    f = font("sans_b", 26)
-    d.text((x1 - 92, y0 + 8), "148", font=f, fill=RED)
-    d.text((x1 - 92, y0 + 36), "DRONES+", font=font("sans_b", 11), fill=WHITE)
+def scene_tanker(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + int(h * 0.55)], fill=(191, 211, 224))
+    d.ellipse([x + int(w * 0.80), y + 6, x + int(w * 0.80) + 18,
+               y + 24], fill=(245, 220, 150))
+    d.rectangle([x, y + int(h * 0.55), x + w, y + h], fill=(46, 107, 138))
+    # hull + containers
+    d.polygon([(x + int(w * 0.06), y + int(h * 0.62)),
+               (x + int(w * 0.92), y + int(h * 0.62)),
+               (x + int(w * 0.86), y + int(h * 0.86)),
+               (x + int(w * 0.12), y + int(h * 0.86))], fill=(122, 42, 32))
+    for i, col in enumerate([(200, 90, 60), (60, 120, 90), (220, 170, 60),
+                             (90, 110, 170)]):
+        cx = x + int(w * (0.16 + i * 0.17))
+        d.rectangle([cx, y + int(h * 0.42), cx + 22, y + int(h * 0.62)],
+                    fill=col)
+    # smoke plume
+    for sx, sy, r in [(0.62, 0.30, 10), (0.68, 0.20, 13), (0.75, 0.26, 9)]:
+        d.ellipse([x + int(w * sx) - r, y + int(h * sy) - r,
+                   x + int(w * sx) + r, y + int(h * sy) + r],
+                  fill=(150, 150, 150))
+    d.polygon([(x + int(w * 0.60), y + int(h * 0.62)),
+               (x + int(w * 0.64), y + int(h * 0.40)),
+               (x + int(w * 0.70), y + int(h * 0.62))], fill=(90, 90, 90))
 
 
-def scene_mine(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(214, 190, 150))
-    d.rectangle([x0, y0, x1, y0 + 34], fill=(150, 190, 210))
-    steps = [(x0 + 18, y0 + 40, x1 - 18, y0 + 58), (x0 + 34, y0 + 58, x1 - 34, y0 + 76),
-             (x0 + 50, y0 + 76, x1 - 50, y0 + 94), (x0 + 66, y0 + 94, x1 - 66, y0 + 112)]
-    cols = [(176, 140, 96), (160, 124, 82), (146, 110, 70), (128, 96, 60)]
-    for (sx0, sy0, sx1, sy1), c in zip(steps, cols):
-        d.polygon([(sx0, sy0), (sx1, sy0), (sx1 - 10, sy1), (sx0 + 10, sy1)], fill=c)
-    d.rectangle([x0 + 150, y0 + 118, x0 + 176, y0 + 132], fill=(240, 180, 40))
-    d.text((x0 + 70, y0 + 6), "REKO DIQ", font=font("sans_b", 13), fill=INK)
-    f = font("sans_b", 26)
-    d.text((x1 - 62, y0 + 6), "~30", font=f, fill=RED)
+def scene_marbles(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(232, 217, 176))
+    # ballot drums
+    for dx in (0.10, 0.40, 0.70):
+        cx = x + int(w * dx)
+        d.rectangle([cx, y + int(h * 0.34), cx + 34, y + h - 6],
+                    fill=(96, 110, 128))
+        d.ellipse([cx, y + int(h * 0.30), cx + 34, y + int(h * 0.42)],
+                  fill=(60, 72, 88))
+        d.ellipse([cx + 8, y + int(h * 0.32), cx + 26, y + int(h * 0.40)],
+                  fill=(30, 34, 44))
+    # hand dropping a marble
+    hx, hy = x + int(w * 0.52), y + int(h * 0.22)
+    d.rounded_rectangle([hx - 4, hy - 12, hx + 26, hy + 8], radius=8,
+                        fill=(214, 164, 110))
+    d.ellipse([hx + 26, hy - 6, hx + 34, hy + 2], fill=(214, 164, 110))
+    for mx, my, col in [(0.30, 0.16, (200, 60, 50)), (0.36, 0.12, (50, 110, 180)),
+                        (0.24, 0.20, (60, 150, 80)), (0.58, 0.14, (220, 180, 40))]:
+        px, py = x + int(w * mx), y + int(h * my)
+        d.ellipse([px - 4, py - 4, px + 4, py + 4], fill=col,
+                  outline=WHITE, width=1)
+    d.ellipse([hx + 8, hy + 12, hx + 16, hy + 20], fill=(200, 60, 50),
+              outline=WHITE, width=1)
 
 
-def scene_mi6(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(228, 226, 218))
-    d.rectangle([x0 + 64, y0 + 26, x0 + 124, y0 + 66], fill=(52, 56, 66))
-    d.rectangle([x0 + 70, y0 + 32, x0 + 118, y0 + 42], fill=(210, 210, 200))
-    d.line([x0 + 94, y0 + 26, x0 + 94, y0 + 14], fill=(52, 56, 66), width=3)
-    d.polygon([(x0 + 140, y0 + 20), (x0 + 208, y0 + 30), (x0 + 200, y0 + 66), (x0 + 136, y0 + 60)], fill=(150, 160, 170))
-    d.text((x0 + 8, y0 + 74), "MI6 · DOHA", font=font("sans_b", 10), fill=GREY)
-    f = font("sans_b", 24)
-    d.text((x0 + 8, y0 + 88), "600,000+", font=f, fill=RED)
-    d.text((x0 + 8, y0 + 116), "KILLED", font=font("sans_b", 12), fill=INK)
+def scene_bitcoin(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(16, 24, 40))
+    for gx in range(x + 8, x + w, 18):
+        d.line([gx, y, gx, y + h], fill=(32, 44, 62), width=1)
+    for gy in range(y + 8, y + h, 18):
+        d.line([x, gy, x + w, gy], fill=(32, 44, 62), width=1)
+    # falling red chart line
+    pts = [(x + 8, y + 14), (x + int(w * 0.30), y + 22),
+           (x + int(w * 0.55), y + 16), (x + int(w * 0.80), y + 44),
+           (x + w - 8, y + h - 10)]
+    d.line(pts, fill=(220, 60, 50), width=3, joint="curve")
+    # gold coin
+    cx, cy, r = x + int(w * 0.34), y + int(h * 0.52), 24
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(242, 169, 0),
+              outline=(200, 130, 0), width=2)
+    d.ellipse([cx - r + 5, cy - r + 5, cx + r - 5, cy + r - 5],
+              outline=(200, 130, 0), width=1)
+    bf = F(SANS_B, 26)
+    d.text((cx - 8, cy - 14), "B", font=bf, fill=(255, 255, 255))
+    d.line([cx + 2, cy - 12, cx + 2, cy + 12], fill=WHITE, width=2)
 
 
-def scene_tunnel(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(70, 72, 78))
-    d.pieslice([x0 + 16, y0 + 10, x1 - 16, y1 + 40], 180, 360, fill=(30, 30, 34))
-    d.rectangle([x0, y0 + 62, x1, y1], fill=(44, 44, 48))
-    for fx, fh in [(x0 + 60, 34), (x0 + 84, 48), (x0 + 108, 30)]:
-        d.polygon([(fx - 14, y1 - 6), (fx, y1 - 6 - fh), (fx + 14, y1 - 6)], fill=(240, 120, 20))
-        d.polygon([(fx - 7, y1 - 6), (fx, y1 - 6 - fh + 14), (fx + 7, y1 - 6)], fill=(250, 210, 60))
-    d.rectangle([x0 + 20, y1 - 12, x1 - 20, y1 - 6], fill=(200, 200, 190))
-    f = font("sans_b", 24)
-    d.text((x0 + 60, y0 + 6), "26", font=f, fill=(255, 210, 60))
-    d.text((x0 + 96, y0 + 12), "KILLED", font=font("sans_b", 11), fill=WHITE)
+def scene_gaza(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + int(h * 0.45)], fill=(159, 179, 200))
+    d.rectangle([x, y + int(h * 0.45), x + w, y + h], fill=(196, 176, 140))
+    for rx in range(x + 4, x + w, 16):
+        d.line([rx, y + 6, rx - 6, y + 26], fill=(140, 160, 185), width=1)
+        d.line([rx + 8, y + 30, rx + 2, y + 48], fill=(140, 160, 185), width=1)
+    # rows of white relief tents
+    for row, ty in enumerate((0.48, 0.66)):
+        for i in range(4):
+            tx = x + int(w * (0.06 + i * 0.24)) + (8 if row else 0)
+            tyv = y + int(h * ty)
+            d.polygon([(tx, tyv + 18), (tx + 14, tyv), (tx + 28, tyv + 18)],
+                      fill=(240, 240, 236), outline=(150, 150, 145))
+            d.rectangle([tx + 12, tyv + 18, tx + 16, tyv + 24],
+                        fill=(90, 90, 85))
+    # flood puddles
+    d.ellipse([x + int(w * 0.55), y + int(h * 0.82), x + int(w * 0.95),
+               y + int(h * 0.94)], fill=(150, 180, 205))
 
 
-def scene_tanker(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=SKY)
-    d.rectangle([x0, y1 - 40, x1, y1], fill=(46, 100, 132))
-    for i in range(4):
-        d.line([x0 + 10 + i * 48, y1 - 34, x0 + 34 + i * 48, y1 - 14], fill=(120, 180, 210), width=2)
-    d.polygon([(x0 + 26, y1 - 66), (x1 - 26, y1 - 66), (x1 - 44, y1 - 40), (x0 + 44, y1 - 40)], fill=(120, 40, 36))
-    d.rectangle([x0 + 40, y1 - 92, x0 + 60, y1 - 66], fill=(200, 200, 190))
-    d.rectangle([x0 + 96, y1 - 84, x0 + 116, y1 - 66], fill=(200, 200, 190))
-    d.polygon([(x1 - 40, y0 + 22), (x1 - 26, y0 + 44), (x1 - 54, y0 + 44)], fill=(240, 170, 40))
-    d.text((x0 + 60, y0 + 6), "FUJAIRAH", font=font("sans_b", 11), fill=INK)
-    d.text((x0 + 60, y0 + 22), "04:56 UTC", font=font("sans_b", 11), fill=RED)
+def scene_village(d, x, y, w, h):
+    for i in range(h):
+        t = i / max(1, h - 1)
+        d.line([x, y + i, x + w, y + i],
+               fill=(int(232 - 60 * t), int(160 - 40 * t), int(92 + 10 * t)))
+    # smoke columns on the horizon
+    for sx, sy, r in [(0.22, 0.30, 9), (0.30, 0.22, 12), (0.78, 0.26, 10)]:
+        d.ellipse([x + int(w * sx) - r, y + int(h * sy) - r,
+                   x + int(w * sx) + r, y + int(h * sy) + r],
+                  fill=(110, 105, 100))
+    gy = y + int(h * 0.66)
+    d.rectangle([x, gy, x + w, y + h], fill=(138, 106, 74))
+    for hx, hw in [(0.06, 0.20), (0.32, 0.18), (0.58, 0.22), (0.82, 0.14)]:
+        px = x + int(w * hx)
+        pw = int(w * hw)
+        d.polygon([(px, gy), (px + pw // 2, gy - 26), (px + pw, gy)],
+                  fill=(96, 62, 38))
+        d.rectangle([px + 3, gy - 2, px + pw - 3, gy + 8], fill=(150, 110, 70))
 
 
-def scene_gambia(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(238, 228, 200))
-    d.ellipse([x0 + 56, y0 + 30, x0 + 136, y0 + 52], fill=(120, 70, 40))
-    d.rectangle([x0 + 56, y0 + 40, x0 + 136, y0 + 108], fill=(150, 92, 52))
-    d.ellipse([x0 + 56, y0 + 96, x0 + 136, y0 + 118], fill=(120, 70, 40))
-    for i, c in enumerate([(200, 60, 60), (60, 120, 200), (240, 200, 40), (60, 180, 90)]):
-        cx = x0 + 74 + i * 16
-        d.ellipse([cx, y0 + 18, cx + 12, y0 + 30], fill=c, outline=INK, width=1)
-    d.text((x0 + 8, y0 + 122), "MARBLES IN A DRUM", font=font("sans_b", 10), fill=INK)
-    f = font("sans_b", 22)
-    d.text((x0 + 140, y0 + 8), "1.15M", font=f, fill=RED)
+def scene_jets(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + int(h * 0.55)], fill=(200, 204, 210))
+    d.rectangle([x, y + int(h * 0.55), x + w, y + h], fill=(90, 94, 102))
+    d.line([x, y + int(h * 0.72), x + w, y + int(h * 0.72)],
+           fill=(240, 200, 60), width=2)
+    for jx, col in [(0.08, (200, 60, 50)), (0.38, (50, 90, 160)),
+                    (0.68, (200, 60, 50))]:
+        px = x + int(w * jx)
+        py = y + int(h * 0.42)
+        d.ellipse([px, py - 6, px + 52, py + 8], fill=(240, 240, 238))
+        d.polygon([(px + 40, py - 6), (px + 48, py - 20), (px + 54, py - 6)],
+                  fill=col)
+        d.polygon([(px + 4, py + 2), (px - 6, py + 12), (px + 8, py + 6)],
+                  fill=(200, 200, 198))
+        for wx in range(px + 8, px + 42, 8):
+            d.rectangle([wx, py - 2, wx + 4, py + 2], fill=(90, 120, 160))
 
 
-def scene_bitcoin(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(30, 32, 40))
-    cx, cy = x0 + 62, y0 + 66
-    d.ellipse([cx - 46, cy - 46, cx + 46, cy + 46], fill=(247, 147, 26))
-    d.ellipse([cx - 38, cy - 38, cx + 38, cy + 38], outline=(255, 210, 120), width=2)
-    d.text((cx - 16, cy - 24), "B", font=font("sans_b", 44), fill=WHITE)
-    d.polygon([(x1 - 66, y0 + 26), (x1 - 30, y0 + 26), (x1 - 30, y0 + 66), (x1 - 18, y0 + 66),
-               (x1 - 48, y0 + 104), (x1 - 78, y0 + 66), (x1 - 66, y0 + 66)], fill=RED)
-    d.text((x0 + 60, y0 + 6), "BITCOIN", font=font("sans_b", 11), fill=WHITE)
-    f = font("sans_b", 24)
-    d.text((x0 + 118, y0 + 108), "-14%", font=f, fill=RED)
+def scene_court(d, x, y, w, h):
+    for i in range(h):
+        t = i / max(1, h - 1)
+        d.line([x, y + i, x + w, y + i],
+               fill=(int(107 - 20 * t), int(107 - 15 * t), int(122 - 10 * t)))
+    d.ellipse([x + int(w * 0.82), y + 6, x + int(w * 0.82) + 16,
+               y + 22], fill=(240, 220, 180))
+    # courthouse with columns
+    bx, by = x + int(w * 0.18), y + int(h * 0.34)
+    bw, bh = int(w * 0.64), int(h * 0.52)
+    d.polygon([(bx - 6, by), (bx + bw // 2, by - 16), (bx + bw + 6, by)],
+              fill=(226, 224, 218))
+    d.rectangle([bx, by, bx + bw, by + bh], fill=(206, 204, 198))
+    for i in range(5):
+        cx = bx + 8 + i * (bw - 16) // 4
+        d.rectangle([cx, by + 6, cx + 8, by + bh - 8], fill=(245, 244, 240))
+    d.rectangle([bx - 4, by + bh, bx + bw + 4, by + bh + 6], fill=(180, 178, 172))
+    d.rectangle([x, y + h - 8, x + w, y + h], fill=(120, 118, 112))
 
 
-def scene_gaza(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(150, 170, 190))
-    d.rectangle([x0, y0 + 96, x1, y1], fill=(90, 140, 190))
-    for tx in [x0 + 16, x0 + 66, x0 + 116, x0 + 156]:
-        d.polygon([(tx, y0 + 62), (tx + 22, y0 + 96), (tx + 44, y0 + 62)], fill=(230, 220, 190))
-        d.polygon([(tx + 20, y0 + 62), (tx + 24, y0 + 96), (tx + 28, y0 + 96), (tx + 24, y0 + 62)], fill=(120, 100, 70))
-    for rx in range(x0 + 8, x1 - 6, 18):
-        d.line([rx, y0 + 8, rx - 6, y0 + 34], fill=(220, 230, 240), width=2)
-    d.text((x0 + 8, y0 + 104), "12 CAMPS FLOODED", font=font("sans_b", 11), fill=WHITE)
-    f = font("sans_b", 22)
-    d.text((x0 + 8, y0 + 122), "4,000+", font=f, fill=WHITE)
+def scene_cricket(d, x, y, w, h):
+    d.rectangle([x, y, x + w, y + h], fill=(46, 110, 62))
+    d.ellipse([x + int(w * 0.06), y + int(h * 0.14), x + int(w * 0.94),
+               y + int(h * 0.92)], fill=(62, 138, 74))
+    # pitch strip
+    d.rectangle([x + int(w * 0.38), y + int(h * 0.18), x + int(w * 0.62),
+                 y + int(h * 0.86)], fill=(196, 176, 130))
+    # stumps at both ends
+    for sy in (0.24, 0.72):
+        for i in range(3):
+            sx = x + int(w * (0.46 + i * 0.04))
+            d.line([sx, y + int(h * sy), sx, y + int(h * sy) + 12],
+                   fill=(240, 210, 60), width=2)
+    # ball + bat
+    d.ellipse([x + int(w * 0.60), y + int(h * 0.42), x + int(w * 0.60) + 7,
+               y + int(h * 0.42) + 7], fill=(200, 50, 40))
+    d.line([x + int(w * 0.30), y + int(h * 0.55), x + int(w * 0.36),
+            y + int(h * 0.38)], fill=(220, 190, 140), width=4)
+    # floodlights
+    for fx in (0.08, 0.92):
+        px = x + int(w * fx)
+        d.line([px, y + 4, px, y + 22], fill=(220, 220, 210), width=2)
+        d.ellipse([px - 6, y + 2, px + 6, y + 12], fill=(255, 250, 220))
 
 
-def scene_nigeria(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(222, 200, 150))
-    d.rectangle([x0, y0 + 100, x1, y1], fill=(150, 120, 70))
-    for hx in [x0 + 14, x0 + 62, x0 + 110, x0 + 150]:
-        d.rectangle([hx, y0 + 66, hx + 34, y0 + 100], fill=(120, 84, 52))
-        d.polygon([(hx - 4, y0 + 66), (hx + 17, y0 + 44), (hx + 38, y0 + 66)], fill=(90, 60, 36))
-    for fx in [x0 + 30, x0 + 80, x0 + 130, x0 + 168]:
-        d.polygon([(fx - 8, y0 + 66), (fx, y0 + 40), (fx + 8, y0 + 66)], fill=(240, 120, 20))
-    d.text((x0 + 60, y0 + 8), "PLATEAU STATE", font=font("sans_b", 11), fill=INK)
-    f = font("sans_b", 22)
-    d.text((x0 + 8, y0 + 108), "30+ KILLED", font=f, fill=RED)
+# ================================================================ secondary cards
+def draw_secondary(d, x, y0, w, h, s):
+    d.rectangle([x, y0, x + w, y0 + h], fill=WHITE, outline=BORDER, width=1)
+    s["scene"](d, x + 1, y0 + 1, w - 2, 66)
+    badge(d, x + 15, y0 + 15, 11, s["num"], F(SANS_B, 11))
+    banner(d, x + w - 1, y0 + 50, s["tag"], F(SANS_B, 10), h=16)
+    d.text((x + 8, y0 + 71), s["cat"], font=F(SANS_B, 9), fill=CRIMSON)
+    hl = wrap(d, s["headline"], F(SERIF, 13), w - 16, max_lines=2)
+    draw_lines(d, x + 8, y0 + 83, hl, F(SERIF, 13), INK, 15)
+    sm = wrap(d, s["summary"], F(SANS, 9), w - 16, max_lines=2)
+    draw_lines(d, x + 8, y0 + 114, sm, F(SANS, 9), GREY, 11)
+    sf = F(SANS, 8)
+    d.text((x + 8, y0 + 138), s["sources"], font=sf, fill=LGREY)
+    pill(d, x + w - 8, y0 + 136, s["status"], s["status_bg"], F(SANS_B, 8),
+         h=12)
 
-
-def scene_spicejet(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(210, 225, 235))
-    d.rectangle([x0, y0 + 104, x1, y1], fill=(120, 130, 140))
-    cx, cy = (x0 + x1) // 2, y0 + 56
-    d.polygon([(cx - 70, cy + 4), (cx - 24, cy - 4), (cx + 26, cy - 8), (cx + 76, cy), (cx + 26, cy + 8), (cx - 24, cy + 10)], fill=(220, 60, 50))
-    d.polygon([(cx - 8, cy - 4), (cx + 6, cy - 22), (cx + 14, cy - 4)], fill=(220, 60, 50))
-    d.polygon([(cx - 20, cy + 8), (cx - 38, cy + 26), (cx - 12, cy + 10)], fill=(220, 60, 50))
-    d.line([x0 + 14, y0 + 108, x1 - 14, y0 + 108], fill=(240, 240, 240), width=3)
-    d.ellipse([x0 + 140, y0 + 8, x0 + 182, y0 + 50], fill=RED)
-    d.line([x0 + 150, y0 + 18, x0 + 172, y0 + 40], fill=WHITE, width=5)
-    d.line([x0 + 172, y0 + 18, x0 + 150, y0 + 40], fill=WHITE, width=5)
-    d.text((x0 + 8, y0 + 112), "GROUNDED DEC 5-10", font=font("sans_b", 11), fill=WHITE)
-
-
-def scene_hasan(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(226, 222, 210))
-    d.polygon([(x0 + 20, y0 + 26), (x0 + 96, y0 + 8), (x0 + 172, y0 + 26)], fill=(120, 120, 112))
-    for cx in [x0 + 36, x0 + 76, x0 + 116, x0 + 156]:
-        d.rectangle([cx, y0 + 28, cx + 10, y0 + 96], fill=(200, 196, 182))
-    d.rectangle([x0 + 20, y0 + 96, x0 + 172, y0 + 104], fill=(120, 120, 112))
-    d.rectangle([x0 + 20, y0 + 104, x0 + 172, y0 + 112], fill=(90, 90, 84))
-    d.line([x0 + 60, y0 + 128, x0 + 132, y0 + 128], fill=(120, 90, 50), width=4)
-    d.rectangle([x0 + 88, y0 + 116, x0 + 104, y0 + 128], fill=(120, 90, 50))
-    d.text((x0 + 8, y0 + 116), "1PM CT", font=font("sans_b", 12), fill=RED)
-    d.text((x0 + 118, y0 + 116), "FORT HOOD", font=font("sans_b", 10), fill=INK)
-
-
-def scene_wbbl(d, x0, y0, x1, y1):
-    d.rectangle([x0, y0, x1, y1], fill=(120, 170, 90))
-    d.ellipse([x0 + 20, y0 + 70, x1 - 20, y0 + 130], fill=(150, 195, 110))
-    for sx in [x0 + 66, x0 + 76, x0 + 86]:
-        d.rectangle([sx, y0 + 34, sx + 4, y0 + 78], fill=(240, 220, 140))
-    d.rectangle([x0 + 64, y0 + 30, x0 + 94, y0 + 36], fill=(200, 180, 100))
-    d.line([x0 + 120, y0 + 30, x0 + 160, y0 + 96], fill=(180, 130, 80), width=8)
-    d.ellipse([x0 + 150, y0 + 96, x0 + 166, y0 + 112], fill=RED)
-    d.text((x0 + 60, y0 + 8), "WBBL FINAL", font=font("sans_b", 11), fill=WHITE)
-    f = font("sans_b", 20)
-    d.text((x0 + 8, y0 + 112), "1 WICKET", font=f, fill=WHITE)
-
-
-SCENES = {
-    "jet": scene_jet, "kyiv": scene_kyiv, "mine": scene_mine, "mi6": scene_mi6,
-    "tunnel": scene_tunnel, "tanker": scene_tanker, "gambia": scene_gambia,
-    "bitcoin": scene_bitcoin, "gaza": scene_gaza, "nigeria": scene_nigeria,
-    "spicejet": scene_spicejet, "hasan": scene_hasan, "wbbl": scene_wbbl,
-}
-
-
-# ---------------------------------------------------------------- cards
+# ================================================================ story data
 HEROES = [
-    {"n": 1, "scene": "jet", "headline": "F-16 DOWN NEAR HORMUZ \u2014 WHO FIRED IT?",
-     "source": "Reuters / CENTCOM", "status": "CLAIM", "chip": "PILOT RESCUED"},
-    {"n": 2, "scene": "kyiv", "headline": "KYIV HIT AGAIN AS EU ALLEGES WAR CRIMES",
-     "source": "AP / Ukrinform", "status": "CONFIRMED", "chip": "148 DRONES + MISSILES"},
-    {"n": 3, "scene": "mine", "headline": "MILITANTS STORM REKO DIQ MINE, SEIZE HOSTAGES",
-     "source": "AP / AFP", "status": "CONFIRMED", "chip": "~30 HOSTAGES"},
+    {"num": 1, "scene": scene_hormuz, "tag": "PILOT RESCUED",
+     "cat": "HORMUZ \u00b7 CONFLICT",
+     "headline": "F-16 down near Hormuz \u2014 who fired it?",
+     "summary": ("A US F-16 went down near Hormuz; the pilot was rescued by "
+                 "an uncrewed drone boat, in good condition."),
+     "why": ("Rival accounts from Tehran and Washington \u2014 the Dec 5 "
+             "story is the clash of claims."),
+     "sources": "REUTERS \u00b7 CENTCOM", "status": "CLAIM",
+     "status_bg": CRIMSON},
+    {"num": 2, "scene": scene_kyiv, "tag": "148 DRONES + MISSILES",
+     "cat": "UKRAINE \u00b7 WAR",
+     "headline": "Kyiv hit again as EU alleges war crimes",
+     "summary": ("123 drones and 25 missiles overnight; 4 killed across "
+                 "Ukraine, 2 killed and 17 wounded in Kyiv."),
+     "why": ("The EU\u2019s top diplomat said strikes on civilian targets "
+             "could amount to war crimes."),
+     "sources": "AP \u00b7 UKRINFORM", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 3, "scene": scene_reko, "tag": "~30 HOSTAGES",
+     "cat": "PAKISTAN \u00b7 BALOCHISTAN",
+     "headline": "Militants storm Reko Diq mine, seize hostages",
+     "summary": ("Militants stormed the Reko Diq mine camp; 5 killed, about "
+                 "30 hostages seized, some 950 rescued."),
+     "why": ("The attack hits a flagship foreign-run mine; an operation is "
+             "under way to free the rest."),
+     "sources": "AP \u00b7 AFP", "status": "CONFIRMED", "status_bg": GREEN},
 ]
 
-SECONDARY = [
-    {"n": 4, "scene": "mi6", "headline": "MI6: 600,000+ RUSSIAN TROOPS KILLED",
-     "source": "CNN / AP / The Times", "status": "CONFIRMED", "chip": "600K KILLED"},
-    {"n": 5, "scene": "tunnel", "headline": "TUNNEL FIRE KILLS 26 IN FUJIAN",
-     "source": "CCTV / Reuters", "status": "CONFIRMED", "chip": "26 KILLED"},
-    {"n": 6, "scene": "tanker", "headline": "PROJECTILE HITS TANKER OFF FUJAIRAH",
-     "source": "UKMTO / Reuters", "status": "CONFIRMED", "chip": "04:56 UTC"},
-    {"n": 7, "scene": "gambia", "headline": "GAMBIA VOTES WITH MARBLES",
-     "source": "AFP / Reuters", "status": "CONFIRMED", "chip": "1.15M VOTERS"},
-    {"n": 8, "scene": "bitcoin", "headline": "BITCOIN SLIDES ~14% TO NEAR 3-YEAR LOW",
-     "source": "Reuters", "status": "REPORTED", "chip": "-14%"},
-    {"n": 9, "scene": "gaza", "headline": "GAZA STORMS FLOOD 12 TENT CAMPS",
-     "source": "Al Jazeera / Anadolu", "status": "CONFIRMED", "chip": "4,000+ FLOODED"},
-    {"n": 10, "scene": "nigeria", "headline": "DOZENS KILLED IN PLATEAU VILLAGE RAIDS",
-     "source": "Reuters", "status": "REPORTED", "chip": "30+ KILLED"},
-    {"n": 11, "scene": "spicejet", "headline": "SPICEJET GROUNDS EVERY SCHEDULED FLIGHT",
-     "source": "PTI / Xinhua", "status": "CONFIRMED", "chip": "DEC 5-10"},
-    {"n": 12, "scene": "hasan", "headline": "COURTS CLEAR HASAN FIRING-SQUAD EXECUTION",
-     "source": "CNN / AP", "status": "CONFIRMED", "chip": "1PM CT"},
-    {"n": 13, "scene": "wbbl", "headline": "SIXERS WIN WBBL FINAL OFF LAST OVER",
-     "source": "cricket.com.au / ESPNcricinfo", "status": "CONFIRMED", "chip": "1 WICKET"},
+SECONDARIES = [
+    {"num": 4, "scene": scene_doha, "tag": "600,000+ DEAD",
+     "cat": "QATAR \u00b7 DOHA FORUM",
+     "headline": "MI6: 600,000+ Russian troops killed",
+     "summary": ("Its chief told the Doha Forum that over 600,000 Russian "
+                 "troops have been killed."),
+     "sources": "CNN \u00b7 AP \u00b7 THE TIMES", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 5, "scene": scene_tunnel, "tag": "26 KILLED",
+     "cat": "CHINA \u00b7 FUJIAN",
+     "headline": "Tunnel fire kills 26 in Fujian",
+     "summary": ("A truck fire in the Jikeng Tunnel killed 26, most of them "
+                 "on a bus behind it."),
+     "sources": "CCTV \u00b7 REUTERS", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 6, "scene": scene_tanker, "tag": "04:56 UTC",
+     "cat": "UAE \u00b7 SHIPPING",
+     "headline": "Projectile hits tanker off Fujairah",
+     "summary": ("An unidentified projectile struck the Indian tanker MT "
+                 "Desh Viraat; fire out, crew safe."),
+     "sources": "UKMTO \u00b7 REUTERS", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 7, "scene": scene_marbles, "tag": "1.15M VOTERS",
+     "cat": "THE GAMBIA \u00b7 ELECTION",
+     "headline": "Gambia votes with marbles",
+     "summary": ("Voters cast glass marbles into drums as Barrow seeks a "
+                 "third term; results due Sunday."),
+     "sources": "AFP \u00b7 REUTERS", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 8, "scene": scene_bitcoin, "tag": "-14%",
+     "cat": "MARKETS \u00b7 CRYPTO",
+     "headline": "Bitcoin slides ~14% to near 3-year low",
+     "summary": ("Down about 14% intraday to $41,400, near a three-year low, "
+                 "as post-quantum fears spread."),
+     "sources": "REUTERS", "status": "REPORTED", "status_bg": AMBER},
+    {"num": 9, "scene": scene_gaza, "tag": "4,000+ FLOODED",
+     "cat": "GAZA \u00b7 WEATHER",
+     "headline": "Storms flood 12 tent camps",
+     "summary": ("Overnight storms flooded 12 camps; WHO warns of meningitis "
+                 "as tents are wrecked."),
+     "sources": "AL JAZEERA \u00b7 ANADOLU", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 10, "scene": scene_village, "tag": "30+ KILLED",
+     "cat": "NIGERIA \u00b7 PLATEAU",
+     "headline": "Dozens killed in Plateau village raids",
+     "summary": ("Raids on villages in Barkin Ladi killed at least 30 and "
+                 "burnt 1,000+ homes."),
+     "sources": "REUTERS", "status": "REPORTED", "status_bg": AMBER},
+    {"num": 11, "scene": scene_jets, "tag": "GROUNDED 5\u201310 DEC",
+     "cat": "INDIA \u00b7 AVIATION",
+     "headline": "SpiceJet grounds every scheduled flight",
+     "summary": ("The airline grounded all scheduled flights Dec 5\u201310 "
+                 "after its schedule was cut to 20 a day."),
+     "sources": "PTI \u00b7 XINHUA", "status": "CONFIRMED",
+     "status_bg": GREEN},
+    {"num": 12, "scene": scene_court, "tag": "19:00 UTC",
+     "cat": "USA \u00b7 JUSTICE",
+     "headline": "Courts clear Hasan firing-squad execution",
+     "summary": ("Courts refused to halt the Fort Hood shooter\u2019s "
+                 "execution, set for 1pm CT on Saturday."),
+     "sources": "CNN \u00b7 AP", "status": "CONFIRMED", "status_bg": GREEN},
+    {"num": 13, "scene": scene_cricket, "tag": "1 WICKET",
+     "cat": "AUSTRALIA \u00b7 CRICKET",
+     "headline": "Sixers win WBBL final off last over",
+     "summary": ("Sixers 124/9 beat Scorchers 123/9 by one wicket off the "
+                 "last ball for a third title."),
+     "sources": "CRICKET.COM.AU \u00b7 ESPNCRICINFO", "status": "CONFIRMED",
+     "status_bg": GREEN},
 ]
 
 ALSO = [
-    (14, "Second tanker hit off Dibba \u2014 crew unknown", "UKMTO"),
-    (15, "Fourth tanker incident off Fujairah", "UKMTO"),
-    (16, "IRGC: tanker exploded as US hit mine drone [CLAIM]", "IRGC"),
-    (17, "Kremlin wants EU to clarify Ukraine talks", "Reuters"),
-    (18, "Burhan threatens four neighbours over RSF aid", "Sudan Times"),
-    (19, "RSF seizes two areas in South Kordofan", "Sudan Times"),
-    (20, "BLF claims 50 soldiers killed at Reko Diq [CLAIM]", "BLF claim"),
-    (21, "Karachi: first winter rain, 2 killed", "Dawn"),
-    (22, "M6.1 quake, southern East Pacific Rise", "USGS"),
-    (23, "Norris fastest in final F1 practice, Abu Dhabi", "Reuters"),
-    (24, "Post-quantum crypto fears rattle markets", "Courrier Intl"),
-    (25, "Solana slides 14.5% in 24h rout [DATA]", "Market data"),
-    (26, "Brent falls to $91.63 as Gulf tensions rise [DATA]", "Market data"),
-    (27, "1,900 police rush to Papua", "Indonesian police"),
-    (28, "French Polynesia internet at 36% after outage", "Cloudflare"),
-    (29, "Pope Leo thanks artists at Concert with the Poor", "Vatican News"),
-    (30, "Pope Leo to visit Sant\u2019Eligio parish Sunday", "Vatican News"),
-    (31, "Gonz\u00e1lez, Machado due at Guanare pilgrimage", "AP"),
-    (32, "Arsenal stay top as Chelsea climb to sixth", "NBC Sports"),
-    (33, "Chelsea thrash 10-man Liverpool 3\u20130", "NBC Sports"),
-    (34, "Nauru orders HIV tests for Fiji travellers", "ABC / AFP"),
-    (35, "WHO: mandatory HIV tests \u201cnot effective\u201d", "WHO"),
-    (36, "SFR buyout signing blocked by union talks", "La Tribune"),
-    (37, "Korea, Mercosur revive free-trade talks", "Yonhap"),
+    (14, "Second tanker hit off Dibba", "\u2014 crew unknown (UKMTO)"),
+    (15, "Fourth tanker incident off Fujairah", "(UKMTO)"),
+    (16, "IRGC tanker claim", "[CLAIM] (IRGC)"),
+    (17, "Kremlin wants EU to clarify Ukraine talks", "(Reuters)"),
+    (18, "Burhan threatens four neighbours over RSF aid", "(Sudan Times)"),
+    (19, "RSF seizes two areas in South Kordofan", "(Sudan Times)"),
+    (20, "BLF claims 50 soldiers killed at Reko Diq", "[CLAIM] (BLF)"),
+    (21, "Karachi first winter rain, 2 killed", "(Dawn)"),
+    (22, "M6.1 quake, East Pacific Rise", "(USGS)"),
+    (23, "Norris fastest in F1 practice, Abu Dhabi", "(Reuters)"),
+    (24, "Post-quantum crypto fears rattle markets", "(Courrier Intl)"),
+    (25, "Solana slides 14.5% in 24h rout", "(Market data)"),
+    (26, "Brent falls to $91.63 as Gulf tensions rise", "(Market data)"),
+    (27, "1,900 police rush to Papua", "(Indonesian police)"),
+    (28, "French Polynesia internet at 36% after outage", "(Cloudflare)"),
+    (29, "Pope Leo at Concert with the Poor", "(Vatican News)"),
+    (30, "Pope Leo visits Sant\u2019Eligio parish Sunday", "(Vatican News)"),
+    (31, "Gonz\u00e1lez, Machado due at Guanare pilgrimage", "(AP)"),
+    (32, "Arsenal stay top as Chelsea climb to sixth", "(NBC Sports)"),
+    (33, "Chelsea thrash 10-man Liverpool 3-0", "(NBC Sports)"),
+    (34, "Nauru orders HIV tests for Fiji travellers", "(ABC / AFP)"),
+    (35, "WHO: mandatory HIV tests \u2018not effective\u2019", "(WHO)"),
+    (36, "SFR buyout signing blocked by union talks", "(La Tribune)"),
+    (37, "Korea, Mercosur revive free-trade talks", "(Yonhap)"),
 ]
 
-NUMBERS = [
-    ("148+", "drones + missiles, Ukraine"),
-    ("1.15M", "Gambian voters"),
-    ("-14%", "bitcoin, Reuters intraday"),
-    ("600,000+", "Russian troops killed, MI6"),
-    ("30", "hostages, Reko Diq"),
-    ("4,000+", "Gazans in flooded camps"),
-]
 
-TIMELINE = ("TIMELINE (UTC):  04:56  tanker hit off Fujairah   \u00b7   05:49  M6.1 quake   "
-            "\u00b7   08:00  Gambia polls open   \u00b7   17:00  polls close"
-            "   \u00b7   19:00  Hasan execution due (1pm CT)")
-
-REGIONS = [("Middle East", 8), ("Europe", 7), ("Asia", 6), ("Oceania", 5),
-           ("Global", 5), ("Africa", 4), ("Latin Am.", 1), ("N. America", 1)]
-
-# pin positions (fraction of map box), with offsets for the Gulf cluster
-PINS = {1: (0.76, 0.44), 2: (0.50, 0.22), 3: (0.71, 0.40), 4: (0.68, 0.08),
-        5: (0.87, 0.40), 6: (0.79, 0.50), 7: (0.28, 0.50), 8: (0.50, 0.82),
-        9: (0.55, 0.42), 10: (0.36, 0.54), 11: (0.74, 0.46), 12: (0.13, 0.36),
-        13: (0.88, 0.76)}
-PIN_OFF = {6: (14, 14), 11: (-16, 16), 3: (0, -12)}
-
-
-def draw_hero(d, x, y, w, h, item):
-    d.rectangle([x, y, x + w, y + h], fill=WHITE, outline=INK, width=2)
-    draw_scene(d, item["scene"], x + 2, y + 2, x + w - 2, y + 142)
-    num_badge(d, x + 20, y + 20, item["n"], r=14)
-    by = y + 142
-    d.rectangle([x + 2, by, x + w - 2, by + 58], fill=RED)
-    fnt = font("sans_b", 15)
-    lines = wrap(d, item["headline"], fnt, w - 20)
-    draw_lines(d, x + 10, by + 6, lines[:3], fnt, WHITE, 18)
-    sy = y + h - 38
-    d.text((x + 10, sy), item["source"], font=font("sans", 10), fill=GREY)
-    chip(d, x + 10, sy + 16, item["chip"], bg=INK, size=9)
-    badge(d, x + w - 78, sy + 16, item["status"], BADGE_COLORS[item["status"]])
-
-
-def draw_secondary(d, x, y, w, h, item):
-    d.rectangle([x, y, x + w, y + h], fill=WHITE, outline=INK, width=2)
-    draw_scene(d, item["scene"], x + 2, y + 2, x + w - 2, y + 96)
-    num_badge(d, x + 18, y + 18, item["n"], r=12)
-    by = y + 96
-    d.rectangle([x + 2, by, x + w - 2, by + 44], fill=RED)
-    fnt = font("sans_b", 11)
-    lines = wrap(d, item["headline"], fnt, w - 14)
-    draw_lines(d, x + 7, by + 4, lines[:3], fnt, WHITE, 13)
-    sy = y + h - 28
-    d.text((x + 7, sy), item["source"], font=font("sans", 8), fill=GREY)
-    chip(d, x + 7, sy + 12, item["chip"], bg=INK, size=8)
-    badge(d, x + w - 66, sy + 12, item["status"], BADGE_COLORS[item["status"]],
-          fnt=font("sans_b", 8), h=14)
-
-
+# ================================================================ lower split
 def draw_map(d, x, y, w, h):
-    d.rectangle([x, y, x + w, y + h], fill=SEA, outline=INK, width=2)
-    hf = font("sans_b", 11)
-    d.text((x + 8, y + 6), "WORLD MAP \u00b7 37 STORIES", font=hf, fill=INK)
-    mx0, my0, mx1, my1 = x + 6, y + 24, x + w - 6, y + h - 46
-    mw, mh = mx1 - mx0, my1 - my0
-
-    def P(fx, fy):
-        return (mx0 + fx * mw, my0 + fy * mh)
-
-    def poly(pts, fill=LAND):
-        d.polygon([P(a, b) for a, b in pts], fill=fill, outline=LAND_LINE)
-
-    poly([(0.06, 0.10), (0.22, 0.06), (0.30, 0.14), (0.26, 0.26), (0.18, 0.34), (0.10, 0.30), (0.04, 0.20)])  # N America
-    poly([(0.26, 0.48), (0.32, 0.44), (0.36, 0.52), (0.32, 0.66), (0.28, 0.60)])  # S America
-    poly([(0.44, 0.12), (0.52, 0.08), (0.56, 0.16), (0.52, 0.24), (0.46, 0.22)])  # Europe
-    poly([(0.44, 0.34), (0.54, 0.30), (0.58, 0.42), (0.54, 0.58), (0.48, 0.52), (0.44, 0.44)])  # Africa
-    poly([(0.56, 0.10), (0.72, 0.06), (0.90, 0.12), (0.94, 0.26), (0.86, 0.40), (0.74, 0.44),
-          (0.68, 0.34), (0.60, 0.30), (0.56, 0.20)])  # Asia
-    poly([(0.84, 0.62), (0.94, 0.60), (0.96, 0.72), (0.88, 0.78), (0.82, 0.70)])  # Australia
-    for n, (fx, fy) in PINS.items():
-        px, py = P(fx, fy)
-        ox, oy = PIN_OFF.get(n, (0, 0))
-        if (ox, oy) != (0, 0):
-            d.line([px, py, px + ox, py + oy], fill=RED, width=1)
-            px, py = px + ox, py + oy
-        d.ellipse([px - 8, py - 8, px + 8, py + 8], fill=RED, outline=WHITE, width=1)
-        t = str(n)
-        fnt = font("sans_b", 9)
-        d.text((px - d.textlength(t, font=fnt) / 2, py - 5), t, font=fnt, fill=WHITE)
-    d.text((x + 8, y + h - 42), "1, 6 and 11 in the Gulf \u00b7 8 is worldwide",
-           font=font("sans", 9), fill=GREY)
-    rf = font("sans_b", 9)
-    draw_lines(d, x + 8, y + h - 30,
-               ["Middle East 8  \u00b7  Europe 7  \u00b7  Asia 6  \u00b7  Oceania 5  \u00b7  Global 5",
-                "Africa 4  \u00b7  Latin Am. 1  \u00b7  N. America 1"], rf, INK, 11)
+    d.rectangle([x, y, x + w, y + h], fill=MAP_BG, outline=BORDER, width=1)
+    d.text((x + 10, y + 8), "WHERE IT HAPPENED", font=F(SANS_B, 11),
+           fill=INK)
+    mx, my, mw, mh = x + 10, y + 26, w - 20, h - 62
+    d.rectangle([mx, my, mx + mw, my + mh], fill=OCEAN)
+    continents = [
+        [(0.02, 0.28), (0.10, 0.12), (0.20, 0.10), (0.26, 0.20),
+         (0.22, 0.30), (0.14, 0.38), (0.06, 0.36)],
+        [(0.20, 0.48), (0.26, 0.44), (0.30, 0.52), (0.28, 0.66),
+         (0.23, 0.72), (0.19, 0.58)],
+        [(0.44, 0.16), (0.50, 0.10), (0.56, 0.14), (0.54, 0.24),
+         (0.48, 0.26), (0.43, 0.22)],
+        [(0.44, 0.34), (0.52, 0.32), (0.56, 0.40), (0.54, 0.54),
+         (0.48, 0.62), (0.44, 0.52)],
+        [(0.56, 0.12), (0.70, 0.08), (0.86, 0.12), (0.94, 0.22),
+         (0.88, 0.34), (0.74, 0.36), (0.64, 0.30), (0.56, 0.22)],
+        [(0.82, 0.62), (0.90, 0.60), (0.95, 0.66), (0.90, 0.72),
+         (0.83, 0.70)],
+        [(0.30, 0.06), (0.36, 0.04), (0.38, 0.10), (0.32, 0.12)],
+    ]
+    for poly in continents:
+        d.polygon([(mx + int(mw * px), my + int(mh * py)) for px, py in poly],
+                  fill=LAND)
+    pins = {1: (0.520, 0.290), 2: (0.510, 0.180), 3: (0.655, 0.290),
+            4: (0.580, 0.290), 5: (0.840, 0.300), 6: (0.615, 0.400),
+            7: (0.420, 0.440), 8: (0.320, 0.520), 9: (0.545, 0.400),
+            10: (0.460, 0.500), 11: (0.695, 0.400), 12: (0.120, 0.300),
+            13: (0.880, 0.660)}
+    pf = F(SANS_B, 7)
+    for num, (fx, fy) in pins.items():
+        cx, cy = mx + int(mw * fx), my + int(mh * fy)
+        d.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=CRIMSON,
+                  outline=WHITE, width=1)
+        t = str(num)
+        tw = d.textlength(t, font=pf)
+        d.text((cx - tw / 2, cy - 4), t, font=pf, fill=WHITE)
+    tf = F(SANS, 9)
+    d.text((x + 10, y + h - 34),
+           "Middle East 8 \u00b7 Europe 7 \u00b7 Asia 6 \u00b7 Oceania 5 \u00b7 Global 5",
+           font=tf, fill=GREY)
+    d.text((x + 10, y + h - 23),
+           "Africa 4 \u00b7 Latin Am. 1 \u00b7 N. America 1",
+           font=tf, fill=GREY)
+    d.text((x + 10, y + h - 12), "1, 6 and 11 in the Gulf \u00b7 8 is worldwide",
+           font=F(SANS, 8), fill=LGREY)
 
 
 def draw_also(d, x, y, w, h):
-    d.rectangle([x, y, x + w, y + h], fill=DARK, outline=INK, width=2)
-    d.text((x + 12, y + 8), "ALSO ON SATURDAY 5 DECEMBER", font=font("sans_b", 13), fill=GOLD)
-    d.line([x + 12, y + 28, x + w - 12, y + 28], fill=(70, 74, 84), width=1)
-    col_w = (w - 36) // 2
-    fnt = font("sans", 9)
-    nfnt = font("sans_b", 9)
-    row_h = (h - 36) // 12
-    for idx, (n, text, src) in enumerate(ALSO):
-        col = idx // 12
-        row = idx % 12
-        cx = x + 12 + col * (col_w + 12)
-        cy = y + 32 + row * row_h
-        d.text((cx, cy), "%d" % n, font=nfnt, fill=GOLD)
-        nw = d.textlength("%d " % n, font=nfnt)
-        line = text + " (" + src + ")"
-        # shrink to fit one line
-        f2, l2 = fnt, line
-        while d.textlength(l2, font=f2) > col_w - nw - 2 and len(l2) > 20:
-            l2 = l2[:-4].rstrip() + "\u2026"
-        d.text((cx + nw, cy), l2, font=f2, fill=CREAM)
+    d.rectangle([x, y, x + w, y + h], fill=ALSO_BG, outline=BORDER, width=1)
+    d.text((x + 12, y + 8), "ALSO ON SATURDAY 5 DECEMBER",
+           font=F(SANS_B, 12), fill=INK)
+    mf = F(SANS_B, 9)
+    tag = "24 MORE"
+    tw = int(d.textlength(tag, font=mf)) + 12
+    d.rounded_rectangle([x + w - 12 - tw, y + 7, x + w - 12, y + 21],
+                        radius=7, fill=INK)
+    d.text((x + w - 12 - tw + 6, y + 9), tag, font=mf, fill=WHITE)
+    cols = [(x + 12, ALSO[:12]), (x + w // 2 + 8, ALSO[12:])]
+    for cx, items in cols:
+        for i, (num, lead, rest) in enumerate(items):
+            ry = y + 30 + i * 10
+            size = 10
+            while size >= 9:
+                nf, bf, rf = F(SANS_B, size), F(SANS_B, size), F(SANS, size)
+                parts = [(str(num) + "  ", nf, BLUE),
+                         (lead + " ", bf, INK), (rest, rf, GREY)]
+                total = sum(d.textlength(t, font=f) for t, f, _ in parts)
+                if total <= (w // 2 - 26):
+                    break
+                size -= 1
+            mixed_line(d, cx, ry, parts)
 
 
-# ---------------------------------------------------------------- assembly
-def build():
+def draw_footer(d):
+    d.rectangle([0, 958, W, 980], fill=LEFT_OUT_BG)
+    d.line([0, 958, W, 958], fill=CRIMSON, width=1)
+    d.line([0, 980, W, 980], fill=CRIMSON, width=1)
+    lab = "LEFT OUT, NOT 5 DEC: "
+    rest = ("Gambia result due 6 Dec \u00b7 Senegal\u2013Mauritania sinking, "
+            "1 Dec \u00b7 Lagarde, Waltz, Sharif, OECD, Shiyan-33 first "
+            "reported 4 Dec \u00b7 Canary arrivals 4 Dec \u00b7 Geneva chess "
+            "rest day")
+    size = 11
+    while size >= 9:
+        lf, rf = F(SANS_B, size), F(SANS, size)
+        if (d.textlength(lab, font=lf) + d.textlength(rest, font=rf)
+                <= W - 24):
+            break
+        size -= 1
+    lf, rf = F(SANS_B, size), F(SANS, size)
+    x = mixed_line(d, 12, 965, [(lab, lf, CRIMSON), (rest, rf, GREY)])
+    legend = ("Every story happened or was first reported on Sat 5 Dec 2026. "
+              "Scenes are drawn. CONFIRMED: 2+ outlets \u00b7 REPORTED: one "
+              "outlet or local count \u00b7 CLAIM: one side, unverified "
+              "\u00b7 DATA: market prices \u00b7 Sources as labelled")
+    lf2 = fit_font(SANS, legend, W - 24, 10, 8, d)
+    tw = d.textlength(legend, font=lf2)
+    d.text(((W - tw) / 2, 986), legend, font=lf2, fill=LGREY)
+
+
+# ================================================================ build
+def main():
     img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
-
-    # Masthead 0-116
-    d.rectangle([0, 0, W, 116], fill=DARK)
-    d.text((16, 14), "THE WORLD IN ONE DAY", font=font("sans_b", 13), fill=GOLD)
-    d.text((16, 34), "SATURDAY, 5 DECEMBER 2026", font=font("serif_b", 42), fill=WHITE)
-    d.text((16, 88), "Every story dated Sat 5 Dec \u00b7 Times UTC", font=font("sans", 11), fill=(170, 174, 184))
-    stats = ["37 STORIES \u00b7 8 REGIONS", "13 PICTURED \u00b7 6 CONTINENTS", "ALL SOURCES NAMED"]
-    sy = 16
-    for s in stats:
-        fnt = font("sans_b", 12)
-        d.text((W - 16 - d.textlength(s, font=fnt), sy), s, font=fnt, fill=CREAM)
-        sy += 20
-    d.line([0, 116, W, 116], fill=RED, width=3)
-
-    # Ticker 118-138
-    d.rectangle([0, 118, W, 138], fill=RED)
-    tick = ("F-16 DOWN NEAR HORMUZ  \u00b7  KYIV HIT AGAIN  \u00b7  REKO DIQ HOSTAGES  "
-            "\u00b7  MI6: 600,000+ KILLED  \u00b7  BITCOIN \u221214%")
-    tf = font("sans_b", 12)
-    d.text(((W - d.textlength(tick, font=tf)) / 2, 123), tick, font=tf, fill=WHITE)
-
-    # Numbers strip 140-196: title 142, numbers 156-180, one-line labels 183
-    d.text((16, 142), "THE DAY IN NUMBERS", font=font("sans_b", 11), fill=RED)
-    col_w = (W - 32) / 6
-    for i, (num, label) in enumerate(NUMBERS):
-        cx = 16 + i * col_w
-        nf = font("sans_b", 24)
-        d.text((cx + (col_w - d.textlength(num, font=nf)) / 2, 156), num, font=nf, fill=INK)
-        lf = font("sans", 9)
-        d.text((cx + (col_w - d.textlength(label, font=lf)) / 2, 183), label, font=lf, fill=GREY)
-    d.line([0, 196, W, 196], fill=LIGHT_GREY, width=1)
-
-    # Timeline 198-214
-    d.rectangle([0, 198, W, 214], fill=(232, 229, 220))
-    tf2 = font("sans_b", 10)
-    d.text((16, 201), TIMELINE, font=tf2, fill=INK)
-    d.line([0, 216, W, 216], fill=LIGHT_GREY, width=1)
-
-    # Heroes 220-462 (3 x 325, gaps 12)
-    hx, hy, hw, hh = 12, 220, 325, 242
-    for i, item in enumerate(HEROES):
-        draw_hero(d, hx + i * (hw + 12), hy, hw, hh, item)
-
-    # Secondary rows 468-640 and 646-818 (5 x 192, gaps 10)
-    sx, sw, sh = 12, 192, 172
-    for i, item in enumerate(SECONDARY):
+    draw_masthead(d)
+    draw_numbers(d)
+    draw_timeline(d)
+    for i, s in enumerate(HEROES):
+        draw_hero(d, 8 + i * 340, 210, 328, 264, s)
+    for i, s in enumerate(SECONDARIES):
         row, col = divmod(i, 5)
-        draw_secondary(d, sx + col * (sw + 10), 468 + row * (sh + 6), sw, sh, item)
-
-    # Lower split 824-980
-    draw_map(d, 12, 824, 340, 156)
-    draw_also(d, 360, 824, 652, 156)
-
-    # Footer 984-1018
-    d.line([0, 984, W, 984], fill=INK, width=2)
-    ff = font("sans", 9)
-    left_out = ("LEFT OUT, NOT 5 DEC:  Gambia result due 6 Dec  \u00b7  Senegal\u2013Mauritania sinking, "
-                "1 Dec  \u00b7  Lagarde, Waltz, Sharif, OECD, Shiyan-33 first reported 4 Dec  "
-                "\u00b7  Canary arrivals 4 Dec  \u00b7  Geneva chess rest day")
-    d.text((12, 990), left_out, font=ff, fill=INK)
-    legend = ("CONFIRMED: 2+ outlets  \u00b7  REPORTED: one outlet or local count  \u00b7  CLAIM: one side, "
-              "unverified  \u00b7  DATA: market prices  \u00b7  Drawings are illustrations, not photos  "
-              "\u00b7  Sources as labelled")
-    d.text((12, 1005), legend, font=font("sans_b", 9), fill=GREY)
-
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
-    img.save(out, "PNG")
-    return out
+        draw_secondary(d, 8 + col * 204, 478 + row * 160, 196, 154, s)
+    draw_map(d, 8, 798, 322, 156)
+    draw_also(d, 338, 798, 678, 156)
+    draw_footer(d)
+    img.save(OUT, "PNG", optimize=True)
+    print(OUT)
 
 
 if __name__ == "__main__":
-    print(build())
+    main()
