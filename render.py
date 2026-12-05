@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Render the Dec 5 2026 world-news image (v3).
+"""Render the Dec 5 2026 world-news image (v4).
 
 Layout: competitor's Dec 5 front-page language — dark charcoal masthead,
 white ticker sub-bar, dark numbers strip, warm-grey UTC timeline, three
 hero lead stories with full-bleed flat-vector scenes and crimson banners,
 ten secondary cards in two rows of five, light lower split (world map +
-cream ALSO panel), LEFT OUT footer band and legend line.
+dark charcoal ALSO panel), LEFT OUT footer band and legend line.
 
 All 37 stories, numbers, timeline, map pins, briefs 14-37 and exclusion
 notes are the verified Dec 5 facts from brief.md. Every illustration is
@@ -29,7 +29,7 @@ CRIMSON_DK = (158, 32, 28)
 GOLD = (201, 162, 39)       # masthead kicker
 STRIP = (20, 28, 38)        # dark slate-black numbers strip
 TIMELINE_BG = (233, 229, 217)
-ALSO_BG = (236, 234, 228)   # warm cream-grey
+ALSO_BG = (24, 26, 31)      # deep charcoal #181A1F (v4: dark ALSO panel)
 MAP_BG = (242, 239, 230)
 OCEAN = (198, 214, 228)
 LAND = (216, 201, 171)
@@ -360,7 +360,9 @@ def scene_doha(d, x, y, w, h):
 
 def scene_tunnel(d, x, y, w, h):
     d.rectangle([x, y, x + w, y + h], fill=(26, 26, 30))
-    d.ellipse([x + int(w * 0.14), y - int(h * 0.30), x + int(w * 0.86),
+    # arch dome kept inside the scene: its top used to bleed above the
+    # card (y - 0.30h) and draw over hero 1's CLAIM pill
+    d.ellipse([x + int(w * 0.14), y, x + int(w * 0.86),
                y + int(h * 0.95)], outline=(90, 90, 96), width=4)
     d.rectangle([x, y + int(h * 0.72), x + w, y + h], fill=(52, 52, 56))
     for i in range(5):
@@ -725,11 +727,12 @@ def draw_map(d, x, y, w, h):
     for poly in continents:
         d.polygon([(mx + int(mw * px), my + int(mh * py)) for px, py in poly],
                   fill=LAND)
-    pins = {1: (0.520, 0.290), 2: (0.510, 0.180), 3: (0.655, 0.290),
-            4: (0.580, 0.290), 5: (0.840, 0.300), 6: (0.615, 0.400),
-            7: (0.420, 0.440), 8: (0.320, 0.520), 9: (0.545, 0.400),
-            10: (0.460, 0.500), 11: (0.695, 0.400), 12: (0.120, 0.300),
-            13: (0.880, 0.660)}
+    # pins spread into two alternating rows so no two numbers touch
+    pins = {1: (0.540, 0.270), 2: (0.460, 0.150), 3: (0.700, 0.280),
+            4: (0.620, 0.180), 5: (0.850, 0.300), 6: (0.590, 0.400),
+            7: (0.400, 0.440), 8: (0.290, 0.580), 9: (0.500, 0.420),
+            10: (0.440, 0.580), 11: (0.730, 0.420), 12: (0.120, 0.300),
+            13: (0.880, 0.680)}
     pf = F(SANS_B, 7)
     for num, (fx, fy) in pins.items():
         cx, cy = mx + int(mw * fx), my + int(mh * fy)
@@ -752,12 +755,12 @@ def draw_map(d, x, y, w, h):
 def draw_also(d, x, y, w, h):
     d.rectangle([x, y, x + w, y + h], fill=ALSO_BG, outline=BORDER, width=1)
     d.text((x + 12, y + 8), "ALSO ON SATURDAY 5 DECEMBER",
-           font=F(SANS_B, 12), fill=INK)
+           font=F(SANS_B, 12), fill=WHITE)
     mf = F(SANS_B, 9)
     tag = "24 MORE"
     tw = int(d.textlength(tag, font=mf)) + 12
     d.rounded_rectangle([x + w - 12 - tw, y + 7, x + w - 12, y + 21],
-                        radius=7, fill=INK)
+                        radius=7, fill=CRIMSON)
     d.text((x + w - 12 - tw + 6, y + 9), tag, font=mf, fill=WHITE)
     cols = [(x + 12, ALSO[:12]), (x + w // 2 + 8, ALSO[12:])]
     for cx, items in cols:
@@ -766,8 +769,8 @@ def draw_also(d, x, y, w, h):
             size = 10
             while size >= 9:
                 nf, bf, rf = F(SANS_B, size), F(SANS_B, size), F(SANS, size)
-                parts = [(str(num) + "  ", nf, BLUE),
-                         (lead + " ", bf, INK), (rest, rf, GREY)]
+                parts = [(str(num) + "  ", nf, GOLD),
+                         (lead + " ", bf, WHITE), (rest, rf, (186, 192, 201))]
                 total = sum(d.textlength(t, font=f) for t, f, _ in parts)
                 if total <= (w // 2 - 26):
                     break

@@ -9,10 +9,10 @@
   2026-12-06; `.makefun/owner.json` = {"wallet":
   "4Sa8BkVHSGxorCGD7giXvsPFcqDMhQMjaQFbDcmhwufQ"}; About + README badges set).
 
-## The image (v3, verified 2026-12-06)
+## The image (v4, verified 2026-12-06)
 
-- `entry.png`: 1024×1024, 211,861 bytes (<1 MiB), md5
-  `0d2da80308ee69ccc93b022369edb68d`, deterministic (render.py run twice,
+- `entry.png`: 1024×1024, 210,608 bytes (<1 MiB), md5
+  `5704edc86df69bae471f60f3ec0a70cf`, deterministic (render.py run twice,
   byte-identical). `main.py` output byte-identical to entry.png (same md5).
 - Design: exact competitor layout per Lazy's 02:03 English brief — dark
   charcoal masthead (#181A1F) with gold kicker 'THE WORLD IN ONE DAY' +
@@ -23,19 +23,39 @@
   overlay banners, category line, serif headline, 2-line summary,
   red-labeled 'WHY IT MATTERS' line, sources + status pill; 10 secondary
   cards in two rows of 5 (same structure, smaller); lower split: light
-  world map LEFT with numbered pins 1–13 + region tally, light cream
-  #ECEAE4 'ALSO ON SATURDAY 5 DECEMBER' panel RIGHT with blue-numbered
-  briefs 14–37 in two columns + '24 MORE' tag; footer with salmon
+  world map LEFT with numbered pins 1–13 (spread into two alternating
+  rows) + region tally, dark charcoal #181A1F 'ALSO ON SATURDAY 5 DECEMBER'
+  panel RIGHT with gold-numbered briefs 14–37 in white/light text, two
+  columns + crimson '24 MORE' tag; footer with salmon
   'LEFT OUT, NOT 5 DEC' band + legend line (CONFIRMED / REPORTED / CLAIM /
   DATA). Content is 100% v2's 37 stories, numbers, timeline, pins, briefs
   and exclusion notes — only the visuals changed.
+- **v4 refinements (Lazy's 02:13 brief, four fixes only, layout/typography/
+  colors/illustrations/briefs/footer otherwise unchanged):** (1) Hero 1's
+  CLAIM pill is now fully visible in the footer row next to
+  'REUTERS · CENTCOM' — root cause found: the tunnel scene's arch ellipse
+  in card 5 was drawn with its top above the scene (y − 0.30h), so its dark
+  arc bled across the gap and over the pill; the arch is now clamped inside
+  its scene as a dome. (2) Card 5's top border is clean — same arch fix:
+  no dark arc above the illustration, the scene ends cleanly at the
+  headline band. (3) Map pins re-spread (esp. 1, 2, 3, 10) into two
+  alternating rows; measured min pin-centre distance 16.4 px (pin diameter
+  12 px), all 13 numbers readable. (4) ALSO panel background changed from
+  cream #ECEAE4 to deep charcoal #181A1F; header white, '24 MORE' badge
+  crimson, item numbers gold, lead text white, sources light grey — all 24
+  lines high-contrast and sharp. Wording, sources and order of briefs
+  14–37 unchanged.
 - All illustrations are program-drawn flat-vector scenes (Pillow), no photos.
 - **Authorship note (kit check fix):** v1's kit `check` FAILED on
   thinking_reproduces (render.py/main.py had been copied in with `cp` from
   the Dec 4 folder). v2 and v3 render.py/main.py were each written FRESH in
   their own sessions with write/edit calls — the old files were deleted
   unread, and nothing was copied from the Dec 4 folder or from earlier
-  versions. The v3 bundle + kit check must be run before submitting.
+  versions. The v3 bundle + kit check passed (ok=true). v4 is targeted
+  edits only (arch clamp, pin coordinates, ALSO colours) made with edit
+  calls in the v4 session — the v3 session stays bundled alongside it, so
+  the v3 lines keep their authorship. The v4 bundle + kit check must be
+  run before submitting.
 - Visually inspected at full size + zoomed crops (numbers strip, heroes,
   map, ALSO box, footer): fixed in a second pass — numbers strip '600,000+'
   no longer collides with '30' (auto-fit); Gulf map pins spread into two
@@ -289,15 +309,15 @@ Reko Diq · 4,000+ Gazans in flooded camps.
 
 ## Submission (per TEMPLATE.md §5 — Dec 4 playbook)
 
-1. Upload the new v3 files to the existing repo `news-image-20261205`
-   (new commit on top of 617b84a3 'v2: 37-story redesign'; README/About
+1. Upload the new v4 files to the existing repo `news-image-20261205`
+   (new commit on top of 807a42af 'v3: print-grade redesign'; README/About
    already set, no change needed unless the README changes).
 2. Build a NEW transcript bundle for the Dec 5 kit (usage rows only with
    Lazy's approval — already given 01:19 CST for this edition; redact phone
    + name; exclude background self-improvement sessions; `--provider ipnext
    --effort default --mcp none`), run kit `check` — must be ok=true,
    0 failed — before submitting. (v1 failed thinking_reproduces; the fresh
-   v3 rewrite is the fix.)
+   v3 rewrite is the fix; v4's targeted edits keep it.)
 3. Submit via the web UI on Lazy's Windows Chrome (cloud browser has no
    wallet). Fill repo link + full 40-char commit sha + title +
    transcripts.tar.gz; three checks green, then "Sign and submit".
